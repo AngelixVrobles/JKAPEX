@@ -13,6 +13,8 @@
   <a href="https://apexsupplygroupcom.com/capability-statement.html"><img src="https://img.shields.io/badge/Capability_Statement-0D1B2A?style=for-the-badge&logoColor=white" /></a>
 </p>
 
+![JK APEX Supply Group — el sitio en escritorio y en el teléfono](.github/readme/hero.jpg)
+
 ---
 
 ## Qué es
