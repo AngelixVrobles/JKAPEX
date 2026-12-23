@@ -42,10 +42,6 @@ const counters = document.querySelectorAll("[data-count]");
 const animateCount = (el) => {
   const target = Number(el.dataset.count);
   const suffix = el.dataset.suffix || "";
-  if (reduceMotion) {
-    el.textContent = target + suffix;
-    return;
-  }
   const duration = 1400;
   let start = null;
   const step = (ts) => {
@@ -67,14 +63,87 @@ const countObserver = new IntersectionObserver(
   },
   { threshold: 0.6 }
 );
-counters.forEach((el) => countObserver.observe(el));
+if (!reduceMotion) {
+  counters.forEach((el) => {
+    el.textContent = "0";
+    countObserver.observe(el);
+  });
+}
 
 const form = document.querySelector(".quote");
 const status = form.querySelector(".quote__status");
+const fallback = form.querySelector(".quote__fallback");
+const mailLink = fallback.querySelector("a");
+const requestText = fallback.querySelector("textarea");
+
+// Windows cuts mailto links at 2083 characters without warning, so a long supply list would arrive incomplete.
+const MAX_MAILTO_LENGTH = 2000;
+
+const validate = (field) => {
+  const { valid } = field.validity;
+  field.setAttribute("aria-invalid", String(!valid));
+  form.querySelector(`#${field.id}-error`).textContent = valid ? "" : field.dataset.error;
+  return valid;
+};
+
+const reportErrors = () => {
+  const count = form.querySelectorAll('[aria-invalid="true"]').length;
+  const fields = count === 1 ? "highlighted field" : `${count} highlighted fields`;
+  status.textContent = count ? `Complete the ${fields} to send your request.` : "";
+};
+
+const composeRequest = () =>
+  [...form.elements]
+    .filter((field) => field.name)
+    .map((field) => {
+      const label = field.labels[0].textContent;
+      const value = field.value.trim() || "Not provided";
+      return field.type === "textarea" ? `\n${label}:\n${value}` : `${label}: ${value}`;
+    })
+    .join("\n");
+
+const composeMailto = () => {
+  const { name, org } = form.elements;
+  const sender = [name, org].map((field) => field.value.trim()).filter(Boolean).join(", ");
+  const subject = encodeURIComponent(`Quote request from ${sender}`);
+  const body = encodeURIComponent(composeRequest().replace(/\n/g, "\r\n"));
+  return `${mailLink.href}?subject=${subject}&body=${body}`;
+};
+
 form.addEventListener("submit", (e) => {
   e.preventDefault();
-  if (!form.reportValidity()) return;
-  const name = form.querySelector("#name").value.trim().split(" ")[0] || "there";
-  status.textContent = `Thanks, ${name} — your request is ready to send. Connect this form to your inbox or CRM to go live.`;
-  form.querySelector('button[type="submit"]').textContent = "Request Prepared ✓";
+  const invalid = [...form.querySelectorAll("[required]")].filter((field) => !validate(field));
+  fallback.hidden = invalid.length > 0;
+  requestText.hidden = true;
+  if (invalid.length) {
+    reportErrors();
+    invalid[0].focus();
+    return;
+  }
+
+  const mailto = composeMailto();
+  const fits = mailto.length <= MAX_MAILTO_LENGTH;
+  status.textContent = fits
+    ? "One more step: press Send in your email app."
+    : "Your request is too long to open in an email automatically.";
+  fallback.scrollIntoView({ block: "nearest" });
+  if (fits) window.location.href = mailto;
 });
+
+form.addEventListener("input", ({ target }) => {
+  if (target.getAttribute("aria-invalid") === "true" && validate(target)) reportErrors();
+});
+
+fallback.querySelector("button").addEventListener("click", async () => {
+  requestText.value = composeRequest();
+  try {
+    await navigator.clipboard.writeText(requestText.value);
+    status.textContent = `Copied. Paste it into an email to ${mailLink.textContent}.`;
+  } catch {
+    requestText.hidden = false;
+    requestText.select();
+    status.textContent = "Your browser blocked the copy. Copy the selected text below.";
+  }
+});
+
+form.querySelector('[type="submit"]').disabled = false;
